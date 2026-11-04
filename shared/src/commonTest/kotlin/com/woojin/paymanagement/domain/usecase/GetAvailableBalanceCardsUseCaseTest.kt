@@ -43,4 +43,24 @@ class GetAvailableBalanceCardsUseCaseTest {
 
         assertEquals(listOf("old"), result.map { it.id })
     }
+
+    @Test
+    fun cardAddedInManagementThenChargedStaysVisibleWhileDbBalanceRemains() {
+        // 결제수단 관리에서 50,000원 등록(거래 없음) → 거래추가에서 10,000원 충전 → 45,000원 사용 = DB 잔액 15,000원
+        val dbCard = BalanceCard("card", "편의점", 50_000.0, 15_000.0, date)
+        val transactions = listOf(
+            Transaction(
+                id = "charge", amount = 10_000.0, type = TransactionType.INCOME, category = "기타", memo = "",
+                date = date, incomeType = IncomeType.BALANCE_CARD, balanceCardId = "card", cardName = "편의점"
+            ),
+            Transaction(
+                id = "spend", amount = 45_000.0, type = TransactionType.EXPENSE, category = "식비", memo = "",
+                date = date, paymentMethod = PaymentMethod.BALANCE_CARD, balanceCardId = "card", cardName = "편의점"
+            )
+        )
+
+        val result = GetAvailableBalanceCardsUseCase()(transactions, setOf("card"), listOf(dbCard))
+
+        assertEquals(listOf(15_000.0), result.map { it.currentBalance })
+    }
 }

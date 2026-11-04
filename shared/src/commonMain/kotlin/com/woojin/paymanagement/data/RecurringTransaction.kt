@@ -124,6 +124,26 @@ data class RecurringTransaction(
     }
 
     /**
+     * 실행해야 할 날짜들 (오늘 포함, 오름차순).
+     * lastCheckDate(Worker가 마지막으로 돈 날) 다음 날부터 오늘까지 중 실행일이고, 아직 실행 안 된(lastExecutedDate 이후) 날짜.
+     * lastCheckDate가 없으면(첫 실행) 오늘만 봄 → 업데이트 직후 과거 거래가 한꺼번에 생기지 않음.
+     */
+    suspend fun dueDatesSince(
+        lastCheckDate: LocalDate?,
+        today: LocalDate,
+        isHoliday: suspend (LocalDate) -> Boolean = { false }
+    ): List<LocalDate> {
+        val executed = lastExecutedDate?.let { LocalDate.parse(it) }
+        var date = lastCheckDate?.plus(DatePeriod(days = 1))?.takeIf { it < today } ?: today
+        val result = mutableListOf<LocalDate>()
+        while (date <= today) {
+            if ((executed == null || date > executed) && shouldExecuteToday(date, isHoliday)) result.add(date)
+            date = date.plus(DatePeriod(days = 1))
+        }
+        return result
+    }
+
+    /**
      * 이미 오늘 실행됐는지 확인
      */
     fun isExecutedToday(today: LocalDate): Boolean {

@@ -4,6 +4,7 @@ import com.woojin.paymanagement.data.RecurringTransaction
 import com.woojin.paymanagement.domain.repository.HolidayRepository
 import com.woojin.paymanagement.domain.repository.RecurringTransactionRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.datetime.Clock
 import kotlinx.datetime.LocalDate
@@ -25,6 +26,16 @@ class CheckTodayRecurringTransactionsUseCase(
                 transaction.shouldExecuteToday(today) { date -> isHoliday(date) } && !transaction.isExecutedToday(today)
             }
         }
+    }
+
+    /**
+     * Worker가 놓친 날짜까지 포함해 실행할 반복 거래와 그 날짜들 (자동 실행용)
+     */
+    suspend fun dueSince(lastCheckDate: LocalDate?): List<Pair<RecurringTransaction, List<LocalDate>>> {
+        val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
+        return repository.getActiveRecurringTransactions().first()
+            .map { it to it.dueDatesSince(lastCheckDate, today) { date -> isHoliday(date) } }
+            .filter { it.second.isNotEmpty() }
     }
 
     private suspend fun isHoliday(date: LocalDate): Boolean {

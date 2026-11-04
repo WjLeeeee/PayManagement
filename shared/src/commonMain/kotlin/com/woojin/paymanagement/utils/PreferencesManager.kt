@@ -53,6 +53,9 @@ expect class PreferencesManager {
     // 반복 거래 자동 실행
     fun isRecurringAutoExecuteEnabled(): Boolean
     fun setRecurringAutoExecuteEnabled(enabled: Boolean)
+    // 반복 거래 Worker가 마지막으로 돈 날짜 ("2025-01-15"). 놓친 날짜 계산 기준
+    fun getRecurringLastCheckDate(): String?
+    fun setRecurringLastCheckDate(date: String)
 
     // 예산 알림 표시 여부 (급여기간별 1회)
     fun getBudgetNotificationShownKeys(): String

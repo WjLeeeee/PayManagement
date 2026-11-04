@@ -50,4 +50,45 @@ class RecurringTransactionTest {
         assertEquals(LocalDate(2026, 2, 2), days[0])
         assertEquals(LocalDate(2026, 3, 2), days[1])
     }
+
+    // ---- 놓친 날짜 다시 실행 (dueDatesSince) ----
+
+    private fun daily(lastExecuted: String? = null) = monthly(1, WeekendHandling.AS_IS)
+        .copy(pattern = RecurringPattern.DAILY, dayOfMonth = null, lastExecutedDate = lastExecuted)
+
+    private val nov4 = LocalDate(2026, 11, 4)
+
+    @Test
+    fun missedDaysSinceLastCheckAreAllDue() = runTest {
+        // Worker가 11/1에 돌고 폰이 꺼져 있다가 11/4에 다시 돎
+        val dates = daily().dueDatesSince(LocalDate(2026, 11, 1), nov4)
+
+        assertEquals(listOf(LocalDate(2026, 11, 2), LocalDate(2026, 11, 3), nov4), dates)
+    }
+
+    @Test
+    fun firstRunWithoutLastCheckOnlyLooksAtToday() = runTest {
+        // 업데이트 직후 첫 실행: 과거 날짜를 한꺼번에 만들지 않음
+        assertEquals(listOf(nov4), daily().dueDatesSince(null, nov4))
+    }
+
+    @Test
+    fun alreadyExecutedDatesAreSkipped() = runTest {
+        // 11/3에 이미 기록됨 (직접 기록 포함)
+        assertEquals(listOf(nov4), daily(lastExecuted = "2026-11-03").dueDatesSince(LocalDate(2026, 11, 1), nov4))
+        assertEquals(emptyList(), daily(lastExecuted = "2026-11-04").dueDatesSince(LocalDate(2026, 11, 1), nov4))
+    }
+
+    @Test
+    fun missedMonthlyDateIsDueOnce() = runTest {
+        // 매달 3일 월세, 11/1 이후 Worker가 못 돌다가 11/5에 돎
+        val dates = monthly(3, WeekendHandling.AS_IS).dueDatesSince(LocalDate(2026, 11, 1), LocalDate(2026, 11, 5))
+
+        assertEquals(listOf(LocalDate(2026, 11, 3)), dates)
+    }
+
+    @Test
+    fun inactiveHasNoDueDates() = runTest {
+        assertEquals(emptyList(), daily().copy(isActive = false).dueDatesSince(LocalDate(2026, 11, 1), nov4))
+    }
 }

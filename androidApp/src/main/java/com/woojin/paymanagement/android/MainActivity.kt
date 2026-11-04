@@ -240,7 +240,8 @@ class MainActivity : ComponentActivity() {
         androidx.work.WorkManager.getInstance(applicationContext)
             .enqueueUniquePeriodicWork(
                 "recurring_transaction_check",
-                androidx.work.ExistingPeriodicWorkPolicy.REPLACE,
+                // UPDATE: 기존 실행 시각 유지 (REPLACE는 앱 열 때마다 오늘 8시 실행을 내일로 밀어버림)
+                androidx.work.ExistingPeriodicWorkPolicy.UPDATE,
                 workRequest
             )
 

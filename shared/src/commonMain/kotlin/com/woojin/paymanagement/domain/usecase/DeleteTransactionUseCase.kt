@@ -61,7 +61,8 @@ class DeleteTransactionUseCase(
                     val isInitialTransaction = currentCard.createdDate == transaction.date &&
                                                currentCard.initialAmount == transaction.amount
 
-                    if (isInitialTransaction) {
+                    // 다른 충전으로 잔액이 남으면 카드는 유지 (최초 거래 판별이 추정이라 충전분까지 날아가는 것 방지)
+                    if (isInitialTransaction && expectedBalance <= 0) {
                         // 최초 생성 거래 → 잔액권 삭제
                         databaseHelper.deleteBalanceCard(transaction.balanceCardId)
                     } else {

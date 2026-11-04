@@ -97,11 +97,25 @@ import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.todayIn
 import org.koin.core.Koin
 import com.woojin.paymanagement.domain.repository.loadSharedTransactions
+import org.koin.core.context.loadKoinModules
 import org.koin.core.context.startKoin
+import org.koin.core.module.Module
 import org.koin.dsl.module
 
 // Koin 인스턴스를 저장할 변수
 var koinInstance: Koin? = null
+
+/**
+ * Koin 시작. Android는 화면 없이 뜨는 알림 리스너·WorkManager도 쓰도록 Application에서 먼저 호출함.
+ * 이미 시작돼 있으면 platformModule만 추가/교체 (화면에서만 만들 수 있는 파일·결제 의존성 등).
+ */
+fun initKoin(platformModule: Module) {
+    if (koinInstance == null) {
+        koinInstance = startKoin { modules(platformModule, databaseModule, domainModule, presentationModule) }.koin
+    } else {
+        loadKoinModules(platformModule)
+    }
+}
 
 // Koin 의존성 주입을 위한 헬퍼 함수
 inline fun <reified T> koinInject(): T = requireNotNull(koinInstance).get()
@@ -213,8 +227,7 @@ private fun initializeKoin(
     sharedRoomRepository: com.woojin.paymanagement.domain.repository.SharedRoomRepository? = null
 ) {
     try {
-        val koin = startKoin {
-            modules(
+        initKoin(
                 // 플랫폼별 의존성들을 동적으로 제공하는 모듈
                 module {
                     single<DatabaseDriverFactory> { databaseDriverFactory }
@@ -228,16 +241,8 @@ private fun initializeKoin(
                     if (sharedRoomRepository != null) {
                         single<com.woojin.paymanagement.domain.repository.SharedRoomRepository> { sharedRoomRepository }
                     }
-                },
-                // 공통 의존성들
-                databaseModule,
-                domainModule,
-                presentationModule
-            )
-        }.koin
-
-        // 전역 변수에 Koin 인스턴스 저장
-        koinInstance = koin
+                }
+        )
     } catch (e: Exception) {
         // 이미 초기화된 경우 무시
     }
@@ -1857,12 +1862,14 @@ fun PayManagementApp(
                 recurringTransaction = selectedRecurringTransaction,
                 viewModel = addTransactionViewModel,
                 onSave = { newTransactions, budgetMessage ->
+                    // "공유만" 저장은 개인 DB에 거래가 없으니 개인 잔액권도 건드리지 않음 (ViewModel의 저장 대상 판단과 동일)
+                    val sharedOnly = SharedModeManager.sharedRoomId != null && addTransactionViewModel.uiState.saveTarget == com.woojin.paymanagement.presentation.addtransaction.SaveTarget.SHARED_ONLY
                     scope.launch {
                         if (editTransaction != null) {
                             // 편집 모드: 거래 업데이트는 이미 UseCase에서 처리됨
                         } else {
                             // 추가 모드: 새 거래들 추가 (복수 거래 가능)
-                            newTransactions.forEach { transaction ->
+                            if (!sharedOnly) newTransactions.forEach { transaction ->
                                 // 잔액권 수입인 경우 잔액권 생성 또는 충전
                                 if (transaction.type == com.woojin.paymanagement.data.TransactionType.INCOME &&
                                     transaction.incomeType == com.woojin.paymanagement.data.IncomeType.BALANCE_CARD &&
@@ -1977,11 +1984,13 @@ fun PayManagementApp(
                 recurringTransaction = null,
                 viewModel = editTransactionViewModel,
                 onSave = { newTransactions, budgetMessage ->
+                    // "공유만" 저장은 개인 DB에 거래가 없으니 개인 잔액권도 건드리지 않음 (ViewModel의 저장 대상 판단과 동일)
+                    val sharedOnly = SharedModeManager.sharedRoomId != null && editTransactionViewModel.uiState.saveTarget == com.woojin.paymanagement.presentation.addtransaction.SaveTarget.SHARED_ONLY
                     scope.launch {
                         if (editTransaction != null) {
                             // 편집 모드: 거래 업데이트는 이미 UseCase에서 처리됨
                         } else {
-                            newTransactions.forEach { transaction ->
+                            if (!sharedOnly) newTransactions.forEach { transaction ->
                                 // 잔액권 수입인 경우 잔액권 생성 또는 충전
                                 if (transaction.type == com.woojin.paymanagement.data.TransactionType.INCOME &&
                                     transaction.incomeType == com.woojin.paymanagement.data.IncomeType.BALANCE_CARD &&

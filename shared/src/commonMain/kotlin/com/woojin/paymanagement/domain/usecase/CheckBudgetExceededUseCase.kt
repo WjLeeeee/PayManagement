@@ -39,7 +39,7 @@ class CheckBudgetExceededUseCase(
 
         // 거래의 카테고리 이름으로 카테고리 ID 찾기
         val allCategories = databaseHelper.getAllCategories().first()
-        val transactionCategoryId = allCategories.find { it.name == transaction.category }?.id
+        val transactionCategoryId = expenseCategoryIdByName(allCategories)[transaction.category]
         if (transactionCategoryId == null) {
             return null
         }
@@ -133,7 +133,7 @@ class CheckBudgetExceededUseCase(
         }
 
         // 카테고리 이름 -> ID 맵핑
-        val categoryNameToId = allCategories.associate { it.name to it.id }
+        val categoryNameToId = expenseCategoryIdByName(allCategories)
 
         // categoryBudget의 categoryIds에 해당하는 거래들만 필터링
         val relevantTransactions = periodTransactions.filter { transaction ->
@@ -165,3 +165,9 @@ data class BudgetExceededResult(
     val usageRate: Double,
     val threshold: Int  // 70 or 100
 )
+
+/**
+ * 지출 상위 카테고리 이름 → ID. 이름만으로 찾으면 수입 "식비" 같은 동명 카테고리 ID가 잡혀 예산 알림이 안 울림.
+ */
+internal fun expenseCategoryIdByName(categories: List<com.woojin.paymanagement.data.Category>): Map<String, String> =
+    categories.filter { it.type == TransactionType.EXPENSE && it.parentId == null }.associate { it.name to it.id }

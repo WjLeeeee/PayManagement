@@ -397,7 +397,8 @@ DELETE FROM CategoryBudgetEntity;
 
 -- 특정 기간의 카테고리별 지출/저축/투자 합계 조회
 selectSpentAmountByCategory:
-SELECT COALESCE(SUM(amount), 0.0) AS spent
+-- 더치페이는 내 부담분만 (Transaction.displayAmount와 동일)
+SELECT COALESCE(SUM(CASE WHEN isSettlement = 1 AND settlementAmount IS NOT NULL THEN amount - settlementAmount ELSE amount END), 0.0) AS spent
 FROM TransactionEntity
 WHERE category = ? AND type IN ('EXPENSE', 'SAVING', 'INVESTMENT') AND date >= ? AND date <= ?;
 
