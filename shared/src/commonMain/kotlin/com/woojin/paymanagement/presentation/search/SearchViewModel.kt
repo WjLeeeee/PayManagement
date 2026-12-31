@@ -38,13 +38,13 @@ class SearchViewModel(
                 applySearch()
             }
         }
-        // 공유 모드: 달력 캐시는 한 급여 기간뿐이라 공유방 전체 거래를 따로 불러옴
-        if (SharedModeManager.isSharedMode && sharedRoomRepository != null) {
-            coroutineScope.launch {
-                sharedTransactions = sharedRoomRepository.loadSharedTransactions()
-                applySearch()
-            }
-        }
+    }
+
+    /** 공유 모드: 달력 캐시는 한 급여 기간뿐이라 공유방 전체 거래를 따로 불러옴. 상세에서 수정·삭제하고 돌아올 때도 다시 호출 */
+    suspend fun refreshSharedTransactions() {
+        if (!SharedModeManager.isSharedMode || sharedRoomRepository == null) return
+        sharedTransactions = sharedRoomRepository.loadSharedTransactions()
+        applySearch()
     }
 
     fun onKeywordChange(keyword: String) {

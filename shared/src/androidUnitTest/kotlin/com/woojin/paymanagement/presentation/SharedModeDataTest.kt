@@ -13,6 +13,9 @@ import com.woojin.paymanagement.domain.repository.SharedModeManager
 import com.woojin.paymanagement.domain.repository.SharedRoomRepository
 import com.woojin.paymanagement.presentation.monthlycomparison.MonthlyComparisonViewModel
 import com.woojin.paymanagement.presentation.search.SearchViewModel
+import com.woojin.paymanagement.domain.repository.keepDateCached
+import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.launch
 import com.woojin.paymanagement.utils.PayPeriodCalculator
 import com.woojin.paymanagement.utils.PaydayAdjustment
 import kotlinx.coroutines.flow.Flow
@@ -90,9 +93,30 @@ class SharedModeDataTest {
 
         val viewModel = SearchViewModel(db, CategoryRepositoryImpl(db), scope, shared)
         viewModel.onKeywordChange("스타벅스")
+        runBlocking { viewModel.refreshSharedTransactions() }
         waitUntil { viewModel.uiState.results.isNotEmpty() }
 
         assertEquals(listOf("old"), viewModel.uiState.results.map { it.id })
+    }
+
+    @Test
+    fun dateDetailKeepsSharedDateOutsideCalendarPeriodCached() {
+        val date = LocalDate(2024, 3, 1)
+        val shared = FakeSharedRoom(listOf(expense("old", 4_500.0, date)))
+        val calendarList = listOf(SharedTransaction(expense("cal", 1_000.0, LocalDate(2026, 1, 1)), "device", true))
+        fun cachedIds() = SharedModeManager.cachedSharedTransactions.map { it.transaction.id }
+
+        SharedModeManager.cachedSharedTransactions = calendarList
+        scope.launch { shared.keepDateCached(date) }
+        waitUntil { cachedIds() == listOf("cal", "old") }
+        assertEquals(listOf("cal", "old"), cachedIds())
+
+        // 달력 기간에 거래가 추가돼 리스너가 자기 기간만으로 덮어써도 복구
+        SharedModeManager.cachedSharedTransactions =
+            calendarList + SharedTransaction(expense("cal2", 2_000.0, LocalDate(2026, 1, 2)), "device", true)
+        Snapshot.sendApplyNotifications()
+        waitUntil { cachedIds() == listOf("cal", "cal2", "old") }
+        assertEquals(listOf("cal", "cal2", "old"), cachedIds())
     }
 
     /** 요청한 기간 안의 거래만 돌려주는 가짜 공유방 */

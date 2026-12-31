@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -342,6 +343,7 @@ fun PayManagementApp(
 
     var selectedDate by remember { mutableStateOf<LocalDate>(Clock.System.todayIn(TimeZone.currentSystemDefault())) }
     var editTransaction by remember { mutableStateOf<Transaction?>(null) }
+    var searchedTransactionId by remember { mutableStateOf<String?>(null) } // 검색에서 눌러 상세에 펼쳐둘 거래
     var selectedPayPeriod by remember { mutableStateOf<com.woojin.paymanagement.utils.PayPeriod?>(null) }
     var currentCalendarPayPeriod by remember { mutableStateOf<com.woojin.paymanagement.utils.PayPeriod?>(null) }
     var selectedParsedTransaction by remember { mutableStateOf<com.woojin.paymanagement.data.ParsedTransaction?>(null) }
@@ -1737,6 +1739,11 @@ fun PayManagementApp(
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) }
         ) { paddingValues ->
+            // 상세로 갔다 돌아와도 검색어·결과·스크롤이 남도록 검색 화면이 스택에 있는 동안 유지
+            val searchState = if (Screen.TransactionSearch in navigationStack) {
+                remember { koinInject<com.woojin.paymanagement.presentation.search.SearchViewModel>() to LazyListState() }
+            } else null
+
             when (currentScreen) {
             Screen.PaydaySetup -> {
             // Koin에서 ViewModel 주입 (remember로 상태 유지)
@@ -1805,6 +1812,7 @@ fun PayManagementApp(
                 },
                 onDateDetailClick = { date ->
                     selectedDate = date
+                    searchedTransactionId = null
                     navigateTo(Screen.DateDetail)
                 },
                 onStatisticsClick = { payPeriod ->
@@ -1968,6 +1976,7 @@ fun PayManagementApp(
                     editTransaction = null
                     navigateTo(Screen.AddTransaction)
                 },
+                initialExpandedTransactionId = searchedTransactionId,
                 nativeAdContent = nativeAdContent,
                 hasNativeAd = hasNativeAd
             )
@@ -2162,11 +2171,15 @@ fun PayManagementApp(
             )
         }
 
-        Screen.TransactionSearch -> {
-            val searchViewModel = remember { koinInject<com.woojin.paymanagement.presentation.search.SearchViewModel>() }
-
+        Screen.TransactionSearch -> searchState?.let { (searchViewModel, searchListState) ->
             SearchScreen(
                 viewModel = searchViewModel,
+                listState = searchListState,
+                onTransactionClick = { transaction ->
+                    selectedDate = transaction.date
+                    searchedTransactionId = transaction.id
+                    navigateTo(Screen.DateDetail)
+                },
                 onNavigateBack = { navigateBack() }
             )
         }
