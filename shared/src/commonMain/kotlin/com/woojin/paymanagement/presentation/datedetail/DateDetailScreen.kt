@@ -40,6 +40,7 @@ fun DateDetailScreen(
     onEditTransaction: (Transaction) -> Unit,
     onDeleteTransaction: (Transaction) -> Unit,
     onAddTransaction: () -> Unit,
+    initialExpandedTransactionId: String? = null,
     nativeAdContent: @Composable () -> Unit = {},
     hasNativeAd: Boolean = false
 ) {
@@ -53,6 +54,7 @@ fun DateDetailScreen(
     // ViewModel 초기화
     LaunchedEffect(selectedDate) {
         viewModel.initializeDate(selectedDate)
+        selectedDate?.let { viewModel.keepSharedDateCached(it) }
     }
 
     // 거래 내역 필터링 (기존과 동일한 로직)
@@ -75,17 +77,25 @@ fun DateDetailScreen(
         }
     }
 
+    // 광고가 끼어드는 자리를 반영한 LazyColumn 위치
+    fun lazyIndexOf(transactionIndex: Int): Int =
+        if (hasNativeAd && transactionIndex >= minOf(3, dayTransactions.size)) transactionIndex + 1 else transactionIndex
+
+    // 검색에서 진입: 거래가 로드되면 해당 거래로 스크롤하고 펼침
+    val initialIndex = dayTransactions.indexOfFirst { it.id == initialExpandedTransactionId }
+    LaunchedEffect(initialIndex >= 0) {
+        if (initialIndex >= 0 && initialExpandedTransactionId != null && uiState.expandedTransactionId == null) {
+            lazyListState.scrollToItem(lazyIndexOf(initialIndex))
+            viewModel.toggleTransactionExpansion(initialExpandedTransactionId)
+        }
+    }
+
     // 확장 애니메이션과 동시에 프레임마다 실시간으로 스크롤 추적
     LaunchedEffect(uiState.expandedTransactionId) {
         val expandedId = uiState.expandedTransactionId ?: return@LaunchedEffect
         val transactionIndex = dayTransactions.indexOfFirst { it.id == expandedId }
         if (transactionIndex < 0) return@LaunchedEffect
-        val lazyIndex = if (hasNativeAd) {
-            val adInsertPosition = minOf(3, dayTransactions.size)
-            if (transactionIndex >= adInsertPosition) transactionIndex + 1 else transactionIndex
-        } else {
-            transactionIndex
-        }
+        val lazyIndex = lazyIndexOf(transactionIndex)
         withTimeoutOrNull(600) {
             snapshotFlow { lazyListState.layoutInfo }
                 .collect { layoutInfo ->

@@ -299,9 +299,9 @@ class BudgetSettingsViewModel(
                         }
                     }
                 } else {
-                    // 단일 카테고리
+                    // 단일 카테고리 (이름 변경 후에도 맞도록 저장된 이름 대신 ID로 현재 이름 조회)
                     getSpentAmountByCategoryUseCase(
-                        categoryName = budget.categoryName,
+                        categoryName = allCategories.find { it.id == budget.categoryIds.firstOrNull() }?.name ?: budget.categoryName,
                         startDate = payPeriod.startDate,
                         endDate = payPeriod.endDate
                     )

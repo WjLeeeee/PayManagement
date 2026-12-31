@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -97,11 +98,25 @@ import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.todayIn
 import org.koin.core.Koin
 import com.woojin.paymanagement.domain.repository.loadSharedTransactions
+import org.koin.core.context.loadKoinModules
 import org.koin.core.context.startKoin
+import org.koin.core.module.Module
 import org.koin.dsl.module
 
 // Koin 인스턴스를 저장할 변수
 var koinInstance: Koin? = null
+
+/**
+ * Koin 시작. Android는 화면 없이 뜨는 알림 리스너·WorkManager도 쓰도록 Application에서 먼저 호출함.
+ * 이미 시작돼 있으면 platformModule만 추가/교체 (화면에서만 만들 수 있는 파일·결제 의존성 등).
+ */
+fun initKoin(platformModule: Module) {
+    if (koinInstance == null) {
+        koinInstance = startKoin { modules(platformModule, databaseModule, domainModule, presentationModule) }.koin
+    } else {
+        loadKoinModules(platformModule)
+    }
+}
 
 // Koin 의존성 주입을 위한 헬퍼 함수
 inline fun <reified T> koinInject(): T = requireNotNull(koinInstance).get()
@@ -213,8 +228,7 @@ private fun initializeKoin(
     sharedRoomRepository: com.woojin.paymanagement.domain.repository.SharedRoomRepository? = null
 ) {
     try {
-        val koin = startKoin {
-            modules(
+        initKoin(
                 // 플랫폼별 의존성들을 동적으로 제공하는 모듈
                 module {
                     single<DatabaseDriverFactory> { databaseDriverFactory }
@@ -228,16 +242,8 @@ private fun initializeKoin(
                     if (sharedRoomRepository != null) {
                         single<com.woojin.paymanagement.domain.repository.SharedRoomRepository> { sharedRoomRepository }
                     }
-                },
-                // 공통 의존성들
-                databaseModule,
-                domainModule,
-                presentationModule
-            )
-        }.koin
-
-        // 전역 변수에 Koin 인스턴스 저장
-        koinInstance = koin
+                }
+        )
     } catch (e: Exception) {
         // 이미 초기화된 경우 무시
     }
@@ -337,6 +343,7 @@ fun PayManagementApp(
 
     var selectedDate by remember { mutableStateOf<LocalDate>(Clock.System.todayIn(TimeZone.currentSystemDefault())) }
     var editTransaction by remember { mutableStateOf<Transaction?>(null) }
+    var searchedTransactionId by remember { mutableStateOf<String?>(null) } // 검색에서 눌러 상세에 펼쳐둘 거래
     var selectedPayPeriod by remember { mutableStateOf<com.woojin.paymanagement.utils.PayPeriod?>(null) }
     var currentCalendarPayPeriod by remember { mutableStateOf<com.woojin.paymanagement.utils.PayPeriod?>(null) }
     var selectedParsedTransaction by remember { mutableStateOf<com.woojin.paymanagement.data.ParsedTransaction?>(null) }
@@ -1732,6 +1739,11 @@ fun PayManagementApp(
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) }
         ) { paddingValues ->
+            // 상세로 갔다 돌아와도 검색어·결과·스크롤이 남도록 검색 화면이 스택에 있는 동안 유지
+            val searchState = if (Screen.TransactionSearch in navigationStack) {
+                remember { koinInject<com.woojin.paymanagement.presentation.search.SearchViewModel>() to LazyListState() }
+            } else null
+
             when (currentScreen) {
             Screen.PaydaySetup -> {
             // Koin에서 ViewModel 주입 (remember로 상태 유지)
@@ -1800,6 +1812,7 @@ fun PayManagementApp(
                 },
                 onDateDetailClick = { date ->
                     selectedDate = date
+                    searchedTransactionId = null
                     navigateTo(Screen.DateDetail)
                 },
                 onStatisticsClick = { payPeriod ->
@@ -1857,12 +1870,14 @@ fun PayManagementApp(
                 recurringTransaction = selectedRecurringTransaction,
                 viewModel = addTransactionViewModel,
                 onSave = { newTransactions, budgetMessage ->
+                    // "공유만" 저장은 개인 DB에 거래가 없으니 개인 잔액권도 건드리지 않음 (ViewModel의 저장 대상 판단과 동일)
+                    val sharedOnly = SharedModeManager.sharedRoomId != null && addTransactionViewModel.uiState.saveTarget == com.woojin.paymanagement.presentation.addtransaction.SaveTarget.SHARED_ONLY
                     scope.launch {
                         if (editTransaction != null) {
                             // 편집 모드: 거래 업데이트는 이미 UseCase에서 처리됨
                         } else {
                             // 추가 모드: 새 거래들 추가 (복수 거래 가능)
-                            newTransactions.forEach { transaction ->
+                            if (!sharedOnly) newTransactions.forEach { transaction ->
                                 // 잔액권 수입인 경우 잔액권 생성 또는 충전
                                 if (transaction.type == com.woojin.paymanagement.data.TransactionType.INCOME &&
                                     transaction.incomeType == com.woojin.paymanagement.data.IncomeType.BALANCE_CARD &&
@@ -1961,6 +1976,7 @@ fun PayManagementApp(
                     editTransaction = null
                     navigateTo(Screen.AddTransaction)
                 },
+                initialExpandedTransactionId = searchedTransactionId,
                 nativeAdContent = nativeAdContent,
                 hasNativeAd = hasNativeAd
             )
@@ -1977,11 +1993,13 @@ fun PayManagementApp(
                 recurringTransaction = null,
                 viewModel = editTransactionViewModel,
                 onSave = { newTransactions, budgetMessage ->
+                    // "공유만" 저장은 개인 DB에 거래가 없으니 개인 잔액권도 건드리지 않음 (ViewModel의 저장 대상 판단과 동일)
+                    val sharedOnly = SharedModeManager.sharedRoomId != null && editTransactionViewModel.uiState.saveTarget == com.woojin.paymanagement.presentation.addtransaction.SaveTarget.SHARED_ONLY
                     scope.launch {
                         if (editTransaction != null) {
                             // 편집 모드: 거래 업데이트는 이미 UseCase에서 처리됨
                         } else {
-                            newTransactions.forEach { transaction ->
+                            if (!sharedOnly) newTransactions.forEach { transaction ->
                                 // 잔액권 수입인 경우 잔액권 생성 또는 충전
                                 if (transaction.type == com.woojin.paymanagement.data.TransactionType.INCOME &&
                                     transaction.incomeType == com.woojin.paymanagement.data.IncomeType.BALANCE_CARD &&
@@ -2153,11 +2171,15 @@ fun PayManagementApp(
             )
         }
 
-        Screen.TransactionSearch -> {
-            val searchViewModel = remember { koinInject<com.woojin.paymanagement.presentation.search.SearchViewModel>() }
-
+        Screen.TransactionSearch -> searchState?.let { (searchViewModel, searchListState) ->
             SearchScreen(
                 viewModel = searchViewModel,
+                listState = searchListState,
+                onTransactionClick = { transaction ->
+                    selectedDate = transaction.date
+                    searchedTransactionId = transaction.id
+                    navigateTo(Screen.DateDetail)
+                },
                 onNavigateBack = { navigateBack() }
             )
         }

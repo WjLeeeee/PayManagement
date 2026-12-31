@@ -13,6 +13,7 @@ import com.woojin.paymanagement.koinInstance
 import com.woojin.paymanagement.utils.PreferencesManager
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.Clock
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.todayIn
 import kotlin.random.Random
@@ -36,37 +37,39 @@ class RecurringTransactionWorker(
             val preferencesManager = PreferencesManager(applicationContext)
             val checkTodayRecurringTransactionsUseCase: CheckTodayRecurringTransactionsUseCase =
                 koinInstance!!.get()
-
-            val todayTransactions = checkTodayRecurringTransactionsUseCase().first()
-
-            if (todayTransactions.isEmpty()) {
-                return Result.success()
-            }
+            val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
 
             if (preferencesManager.isRecurringAutoExecuteEnabled()) {
-                // 자동 실행 모드: 거래를 실제로 저장
+                // 자동 실행 모드: 거래를 실제로 저장 (폰 꺼짐 등으로 Worker가 못 돈 날짜도 그 날짜로 저장)
                 val saveTransactionUseCase: SaveTransactionUseCase = koinInstance!!.get()
                 val markExecutedUseCase: MarkRecurringTransactionExecutedUseCase = koinInstance!!.get()
-                val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
+                val lastCheckDate = preferencesManager.getRecurringLastCheckDate()?.let { LocalDate.parse(it) }
 
-                todayTransactions.forEach { recurringTransaction ->
-                    val transaction = recurringTransaction.toTransaction(today)
-                    saveTransactionUseCase(transaction)
+                val due = checkTodayRecurringTransactionsUseCase.dueSince(lastCheckDate)
+                due.forEach { (recurringTransaction, dates) ->
+                    dates.forEach { date -> saveTransactionUseCase(recurringTransaction.toTransaction(date)) }
                     markExecutedUseCase(recurringTransaction.id)
                 }
 
-                RecurringTransactionNotificationHelper.sendAutoExecutedNotification(
-                    context = applicationContext,
-                    transactions = todayTransactions
-                )
+                if (due.isNotEmpty()) {
+                    RecurringTransactionNotificationHelper.sendAutoExecutedNotification(
+                        context = applicationContext,
+                        transactions = due.map { it.first }
+                    )
+                }
             } else {
-                // 리마인더 모드: 알림만 발송
-                RecurringTransactionNotificationHelper.sendRecurringTransactionNotification(
-                    context = applicationContext,
-                    transactions = todayTransactions
-                )
+                // 리마인더 모드: 오늘 것만 알림 발송
+                val todayTransactions = checkTodayRecurringTransactionsUseCase().first()
+                if (todayTransactions.isNotEmpty()) {
+                    RecurringTransactionNotificationHelper.sendRecurringTransactionNotification(
+                        context = applicationContext,
+                        transactions = todayTransactions
+                    )
+                }
             }
 
+            // 리마인더 모드에서도 기록 → 나중에 자동 실행을 켜도 그 전 날짜가 한꺼번에 생기지 않음
+            preferencesManager.setRecurringLastCheckDate(today.toString())
             Result.success()
         } catch (e: Exception) {
             Result.failure()

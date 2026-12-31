@@ -166,6 +166,14 @@ actual class PreferencesManager {
         userDefaults.setBool(enabled, forKey = "recurring_auto_execute")
     }
 
+    actual fun getRecurringLastCheckDate(): String? {
+        return userDefaults.stringForKey("recurring_last_check_date")
+    }
+
+    actual fun setRecurringLastCheckDate(date: String) {
+        userDefaults.setObject(date, forKey = "recurring_last_check_date")
+    }
+
     actual fun getBudgetNotificationShownKeys(): String {
         return userDefaults.stringForKey("budget_notification_shown_keys") ?: ""
     }

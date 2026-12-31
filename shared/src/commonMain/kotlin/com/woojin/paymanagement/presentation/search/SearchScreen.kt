@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -49,12 +50,16 @@ import kotlinx.datetime.todayIn
 @Composable
 fun SearchScreen(
     viewModel: SearchViewModel,
+    listState: LazyListState,
+    onTransactionClick: (Transaction) -> Unit,
     onNavigateBack: () -> Unit
 ) {
     val strings = LocalStrings.current
     val uiState = viewModel.uiState
 
     PlatformBackHandler(onBack = onNavigateBack)
+
+    LaunchedEffect(viewModel) { viewModel.refreshSharedTransactions() }
 
     // 날짜 범위 선택 다이얼로그
     if (uiState.showDatePicker) {
@@ -188,6 +193,8 @@ fun SearchScreen(
                     CircularProgressIndicator()
                 }
             } else if (showResults && uiState.results.isEmpty()) {
+                // 다음 검색 결과가 이전 스크롤 위치에서 시작하지 않도록 초기화
+                LaunchedEffect(Unit) { listState.scrollToItem(0) }
                 Box(
                     modifier = Modifier.fillMaxSize().padding(32.dp),
                     contentAlignment = Alignment.Center
@@ -200,11 +207,16 @@ fun SearchScreen(
                 }
             } else {
                 LazyColumn(
+                    state = listState,
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(uiState.results) { transaction ->
-                        SearchResultItem(transaction = transaction, categories = uiState.categories)
+                        SearchResultItem(
+                            transaction = transaction,
+                            categories = uiState.categories,
+                            onClick = { onTransactionClick(transaction) }
+                        )
                     }
                 }
             }
@@ -562,12 +574,14 @@ private fun SearchDateRangePickerDialog(
 @Composable
 private fun SearchResultItem(
     transaction: Transaction,
-    categories: List<com.woojin.paymanagement.data.Category>
+    categories: List<com.woojin.paymanagement.data.Category>,
+    onClick: () -> Unit
 ) {
     val strings = LocalStrings.current
     val categoryEmoji = getCategoryEmoji(transaction.category, categories)
 
     Card(
+        onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

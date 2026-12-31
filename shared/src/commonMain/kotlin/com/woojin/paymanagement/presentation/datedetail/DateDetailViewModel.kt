@@ -11,6 +11,7 @@ import com.woojin.paymanagement.data.TransactionType
 import com.woojin.paymanagement.data.WeekendHandling
 import com.woojin.paymanagement.domain.repository.SharedModeManager
 import com.woojin.paymanagement.domain.repository.SharedRoomRepository
+import com.woojin.paymanagement.domain.repository.keepDateCached
 import com.woojin.paymanagement.domain.usecase.CalculateDailySummaryUseCase
 import com.woojin.paymanagement.domain.usecase.DeleteTransactionUseCase
 import com.woojin.paymanagement.domain.usecase.GetCategoriesUseCase
@@ -63,6 +64,11 @@ class DateDetailViewModel(
 
     fun initializeDate(date: LocalDate?) {
         uiState = uiState.copy(selectedDate = date)
+    }
+
+    /** 공유 모드: 달력이 보던 기간 밖의 날짜(검색에서 진입)도 표시되도록 해당 날짜 거래를 캐시에 유지 */
+    suspend fun keepSharedDateCached(date: LocalDate) {
+        if (SharedModeManager.isSharedMode) sharedRoomRepository?.keepDateCached(date)
     }
 
     fun getTransactionsFlow(date: LocalDate): Flow<List<Transaction>> {

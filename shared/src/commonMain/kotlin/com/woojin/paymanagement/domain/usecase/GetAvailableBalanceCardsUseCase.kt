@@ -56,6 +56,10 @@ class GetAvailableBalanceCardsUseCase {
             }
         }
 
+        // DB에 있는 카드는 DB 잔액이 기준 (결제수단 관리에서 등록한 초기 금액은 거래로 안 남아 계산값이 모자람)
+        val dbCardsById = dbCards.associateBy { it.id }
+        balanceCardMap.entries.forEach { entry -> dbCardsById[entry.value.id]?.let { entry.setValue(it) } }
+
         // DB에 직접 추가된 카드 중 거래 내역이 없는 카드 병합
         val existingIds = balanceCardMap.values.map { it.id }.toSet()
         dbCards.filter { it.isActive && it.currentBalance > 0 && !existingIds.contains(it.id) }

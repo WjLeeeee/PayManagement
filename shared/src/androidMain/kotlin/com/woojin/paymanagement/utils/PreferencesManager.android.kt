@@ -143,6 +143,14 @@ actual class PreferencesManager(private val context: Context) {
         prefs.edit().putBoolean("recurring_auto_execute", enabled).apply()
     }
 
+    actual fun getRecurringLastCheckDate(): String? {
+        return prefs.getString("recurring_last_check_date", null)
+    }
+
+    actual fun setRecurringLastCheckDate(date: String) {
+        prefs.edit().putString("recurring_last_check_date", date).apply()
+    }
+
     actual fun getBudgetNotificationShownKeys(): String {
         return prefs.getString("budget_notification_shown_keys", "") ?: ""
     }
